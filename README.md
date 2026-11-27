@@ -28,23 +28,51 @@ I started by mapping the attack surface. I ran standard `nmap` scans and browsed
 *   **The Finding:** Navigating to `/patient/` and `/old/` revealed that **Directory Listing was enabled**. I could see `login.php`, `download.php`, and a massive database backup file.
 
 ### 💥 Phase 2: The Manual Bypass (M1)
-Since automated tools failed, I went back to manual testing on the `/patient/login.php` portal.
-*   I tried using `download.php?file=error_log` to read the server logs, but I was hit with a 403 Forbidden. I even tried Local File Inclusion (LFI) using `php://filter` and directory traversal (`../../etc/passwd`), but the WAF was relentless.
+Since automated tools failed, I went back to manual testing on the `/patient/login.php` portal. I tried Local File Inclusion (LFI) and directory traversal, but the WAF was relentless.
 *   **The Breakthrough:** I realized the WAF was blocking `OR 1=1`, but it wasn't blocking MySQL comment syntax. By injecting the payload `admin'-- -` into the username field, I successfully commented out the password check. The server issued a valid session, and I was in.
-*   **The Prize:** I retrieved 3 confidential lab reports: `patient_report_1.pdf`, `patient_report_2.pdf`, and `patient_report_3.pdf`.
+*   **The Prize:** I retrieved 3 confidential lab reports.
+
+**📸 Proof of Exploitation (M1):**
+![M1 SQLi Bypass](screenshots/M1/patient%20login.png)
+*Figure 1: SQL Injection authentication bypass using the `admin'-- -` payload.*
+
+![M1 Portal Access](screenshots/M1/m1_exploit.png)
+*Figure 2: Unauthorized access to the patient portal dashboard.*
+
+![M1 Stolen PDFs](screenshots/M1/evidence_m1.png)
+*Figure 3: The 3 retrieved confidential patient lab reports.*
 
 ### 🔐 Phase 3: The Encryption Vault (M2)
 The PDFs were heavily encrypted. I couldn't just open them, so I had to crack them. They didn't use the same password, which forced me to change my approach.
-*   **PDF 1:** Cracked easily using `pdfcrack` and the `rockyou.txt` wordlist. Password: `123456`
-*   **PDF 2:** Cracked easily using the same wordlist. Password: `password`
-*   **PDF 3:** This one fought back. It resisted standard dictionary attacks. I had to run a targeted brute-force approach to recover it. Password: `!@#$%^&`
+*   **PDF 1 & 2:** Cracked easily using `pdfcrack` and the `rockyou.txt` wordlist. 
+*   **PDF 3:** This one fought back. It resisted standard dictionary attacks. I had to run a targeted brute-force approach to recover the password (`!@#$%^&`).
 *   I used `qpdf` to strip the encryption and `pdftotext` to verify I could read the patient data.
+
+**📸 Proof of Exploitation (M2):**
+![M2 Cracking 1](screenshots/M2/report1cracking.png)
+*Figure 4: Cracking the encryption on patient report 1.*
+
+![M2 Cracking 2](screenshots/M2/report2cracking.png)
+*Figure 5: Cracking the encryption on patient report 2.*
+
+![M2 Cracking 3](screenshots/M2/report3cracking.png)
+*Figure 6: Brute-forcing the complex password for patient report 3.*
 
 ### 🕵️ Phase 4: The Metadata Pivot (M3)
 The instructions hinted that the files contained a clue pointing to a further critical exposure. I ran `exiftool` against the decrypted files.
 *   **The Clue:** Inside the metadata of PDF 3, the `Comments` field read: `DB backup moved to /old before site migration, do not delete`.
 *   **The Exposure:** I followed the breadcrumb back to the `/old/` directory I found in Phase 1. I downloaded `mediroza_db_backup_2019.sql`. 
-*   **The Extraction:** Using `grep`, I parsed the massive SQL dump. I discovered the `staff` table containing 30 employee records with their names, National IDs, and exact monthly salaries (e.g., R138,000). I also extracted the `shareholders` table, revealing the hospital's entire equity structure.
+*   **The Extraction:** Using `grep`, I parsed the massive SQL dump. I discovered the `staff` table containing 30 employee records with their exact monthly salaries, and the `shareholders` table revealing the hospital's equity structure.
+
+**📸 Proof of Exploitation (M3):**
+![M3 Directory Listing](screenshots/M3/m3__backupp.png)
+*Figure 7: Unauthenticated directory listing exposing the database backup.*
+
+![M3 Salaries](screenshots/M3/milestone3_1.png)
+*Figure 8: Extracted staff salary data and PII.*
+
+![M3 Shareholders](screenshots/M3/milestone3_2.png)
+*Figure 9: Extracted shareholder equity register.*
 
 ---
 
